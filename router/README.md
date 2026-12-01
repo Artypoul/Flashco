@@ -1,0 +1,46 @@
+# Flashco Router Micro — KN-1112
+
+Firmware-independent Linux userspace executable. Target: Keenetic Start KN-1112 (MIPS32 little-endian, soft-float, 128 MiB RAM). No Flutter or desktop IPC. The engine is sourced from the tracked tree in this repository; the historical directory and import names stay for application compatibility. This project retains the GPL-3.0 license and original upstream copyright and attribution notices. The initial source was the Flashco v0.9.3 core pin `024245dc72bc92f48237f865119afe0cd53ac9e6`.
+
+## Build and verification
+
+```sh
+bash router/build.sh kn1112
+CGO_ENABLED=0 go -C core test -mod=readonly -tags router_micro ./cmd/router
+bash router/build.sh native
+```
+
+Use Go 1.27.1, Bash, gzip, GNU binutils. The router target sets GOOS=linux, GOARCH=mipsle, GOMIPS=softfloat and CGO_ENABLED=0. It strips symbols and omits the with_gvisor tag. The CI artifact `flashco-router-kn1112` contains the raw and gzip-compressed executable, size report, SHA256 sums and examples. Verify SHA256 before use. The compressed download size is not the installed flash footprint.
+
+The micro parser accepts VLESS, DIRECT, DNS, REJECT and REMATCH; the normal build keeps its original parser. The initial profile accepts up to 32 static nodes, 16 groups and 512 rules in a file no larger than 1 MiB. Remote providers, GeoIP/GeoSite rules, external REST controller, TUN and automatic firewall configuration are deliberately not supported. Group fallback can be configured from static nodes. Use the PasarGuard node values in the sample or an equivalent compatible YAML; automatic subscription downloads/refresh and LuCI packaging are not included yet. VLESS over RAW/TCP with REALITY/Vision and XUDP is the tested scenario intended by CI; other transport variants are not claimed verified.
+
+The default Go soft memory limit is 24 MiB, GOGC=50 and GOMAXPROCS=1. These can be overridden with environment variables. There is no hard RSS limit, and socket buffers, kernel memory, connection counts and unused dependencies still require measurement. Core operation is not a full router firmware or an automatic firewall installer.
+
+## Run
+
+On a compatible Linux system with sufficient storage, copy the raw executable to a writable executable filesystem, configure a private directory with mode 0700, and fill out the sample with your own node values. Never commit the subscription URL, UUID, key material or real endpoint configuration.
+
+```sh
+chmod 700 ./flashco-router-kn1112
+./flashco-router-kn1112 -v
+./flashco-router-kn1112 -d ./state -f ./config.yaml -t
+./flashco-router-kn1112 -d ./state -f ./config.yaml
+```
+
+The example binds a mixed HTTP/SOCKS port only to 127.0.0.1 and does not alter firewall or routes. For a transparent deployment, use an IPv4 TPROXY port and configure firewall/policy routing separately with a restricted LAN ingress policy, exclusions for local management and the VPN endpoint, and an explicit IPv6/DNS policy. Do not expose the listener to WAN. TPROXY requires kernel support and permissions. The build does not install or modify OpenWrt/KeeneticOS. The original KeeneticOS ability to execute this binary and the installed firmware/kernel compatibility have not been verified. KN-1112's split flash layout requires checking actual free persistent space before installing; never write a firmware partition or use tmpfs for permanent installation.
+
+## Memory and compatibility tests
+
+The router workflow builds the executable, validates ELF architecture and runs native Linux amd64 TCP + UDP against a temporary Xray server (VLESS, REALITY, Vision), with synthetic credentials and a local TLS target. Native samples include PSS, RSS, lifetime RSS high-water mark, and available system RAM; 10 seconds idle, 30 seconds with 16 concurrent TCP workers, and 5 seconds recovery. The gate compares PSS if available, otherwise RSS, against 10 MiB idle peak and 25 MiB peak. A failed gate does not erase the binary artifact or the report. The MIPS user-mode QEMU smoke test verifies executable startup and local interop, but QEMU host RSS **is not** actual router RAM.
+
+On the KN-1112 itself, run the sampling script with the process PID, e.g.:
+
+```sh
+sh measure-memory.sh PID 60 idle > idle.csv
+sh measure-memory.sh PID 300 load > load.csv
+sh measure-memory.sh PID 60 recovery > recovery.csv
+```
+
+Generate traffic from LAN client devices during the load period, not on the router. Measure actual link throughput, packet loss, connection counts, PSS/RSS, MemAvailable and OOM events. Test at least 1, 16, 64 concurrent connections, 24–72 h, WAN reconnect and DNS/IPv6 policy. Repeat with the reference build if comparing optimizations. Report the exact firmware version, hardware revision, config (with secrets removed), executable SHA256 and load profile. A native CI pass alone does not establish the 10/25 MiB limits on physical hardware.
+
+Target compressed executable size: 5 MiB. Actual compressed and raw byte counts are reported by CI, not presumed to meet that target.

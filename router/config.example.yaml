@@ -1,0 +1,30 @@
+# Replace every sample node field with values from your PasarGuard subscription.
+# The placeholder cannot connect to a real server.
+mixed-port: 7890
+tproxy-port: 0
+ipv6: false
+mode: rule
+log-level: warning
+find-process-mode: off
+geo-auto-update: false
+dns:
+  enable: false
+tun:
+  enable: false
+proxies:
+  - name: PG
+    type: vless
+    server: vpn.example.invalid
+    port: 443
+    uuid: 11111111-1111-4111-8111-111111111111
+    network: tcp
+    tls: true
+    servername: www.example.com
+    client-fingerprint: chrome
+    flow: xtls-rprx-vision
+    udp: true
+    reality-opts:
+      public-key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      short-id: "0123456789abcdef"
+rules:
+  - MATCH,PG

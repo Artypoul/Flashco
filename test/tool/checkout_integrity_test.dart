@@ -150,4 +150,40 @@ void main() {
       expect(await valid(expected: 'd' * 40), isFalse);
     },
   );
+  test('accepts only the verified CA file in a vendored engine checkout', () async {
+    final temp = await Directory.systemTemp.createTemp('vendored-ca-');
+    addTearDown(() => temp.delete(recursive: true));
+    final ca = File('${temp.path}/ca.crt')..writeAsStringSync('verified');
+    final digest = sha256.convert(utf8.encode('verified')).toString();
+    const head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    var status = ' M core/Clash.Meta/component/ca/ca-certificates.crt\n';
+    Future<ReleaseCommandResult> runner(
+      String executable,
+      List<String> args, {
+      Map<String, String>? environment,
+    }) async {
+      final result = switch (args.join(' ')) {
+        'rev-parse HEAD' => head,
+        'status --porcelain --untracked-files=no' => status,
+        _ => throw StateError('unexpected command $args'),
+      };
+      return ReleaseCommandResult(0, result);
+    }
+
+    Future<bool> verify() => verifySourceCheckout(
+      runner: runner,
+      sourceSha: head,
+      requireCa: true,
+      caFile: ca,
+      expectedCaDigest: digest,
+    );
+
+    expect(await verify(), isTrue);
+    status += ' M core/Clash.Meta/config/config.go\n';
+    expect(await verify(), isFalse);
+    status = ' M core/Clash.Meta/component/ca/ca-certificates.crt\n';
+    ca.writeAsStringSync('tampered');
+    expect(await verify(), isFalse);
+  });
+
 }

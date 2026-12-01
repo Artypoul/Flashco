@@ -2,13 +2,13 @@
 
 ## Building
 
-Update submodules recursively first: the ClashMeta Go core lives in `core/Clash.Meta/` and the pinned Prism UI package in `plugins/prism_ui/`. The Flutter path dependency requires Prism before `flutter pub get`.
+Update the Prism UI submodule recursively first. The Go engine sources live in the regular tracked directory `core/Clash.Meta/`; no core submodule is required. The Flutter path dependency requires Prism before `flutter pub get`.
 
 ```bash
 git submodule update --init --recursive
 ```
 
-Native and metadata workflow jobs fetch the pinned CA bundle using `bash .github/scripts/fetch-ca.sh`. It downloads to a temporary file, checks the pinned SHA-256 and only then installs it in the Core checkout. This expected bundle changes a tracked submodule file locally; release and candidate integrity checks allow only the verified file at the recorded Core gitlink. Never bypass the hash or treat other submodule dirt as clean.
+Native and metadata workflow jobs fetch the pinned CA bundle using `bash .github/scripts/fetch-ca.sh`. It downloads to a temporary file, checks the pinned SHA-256 and only then installs it in the Core checkout. This expected bundle changes a tracked engine file locally; release and candidate integrity checks allow only the verified CA file (or the historical gitlink checkout when applicable). Never bypass the hash or allow unrelated changes.
 
 Full package build, including Go core, Flutter, and packaging, runs through `setup.dart`:
 
@@ -321,3 +321,14 @@ previously left `plugins/tray` unanalyzed and untested.
 bash tool/worktrees.sh list       # every worktree with owner tool and dirty/clean state
 bash tool/worktrees.sh prune      # remove clean worktrees; add --force to drop dirty ones too
 ```
+
+
+## Router Micro
+
+```sh
+bash router/build.sh kn1112
+CGO_ENABLED=0 go -C core test -mod=readonly -tags router_micro ./cmd/router
+bash router/build.sh native
+```
+
+The native load test and MIPS emulation are in `.github/workflows/router-micro.yaml`; no Flutter setup is needed. See `router/README.md`.
