@@ -6,18 +6,17 @@
 
 Based on [FlClash](https://github.com/chen08209/FlClash), under GPL-3.0.
 
-A multi-platform proxy client based on FlClash and ClashMeta. Simple to use, open source and ad-free.
+An independent, open-source multi-platform proxy client and router engine. Simple to use and ad-free.
 
 **English** · [简体中文](README_zh_CN.md)
 
-Project and upstream resources:
+Project resources:
 
 [![Release](https://img.shields.io/github/v/release/Artypoul/Flashco?style=flat-square&label=release)](https://github.com/Artypoul/Flashco/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Artypoul/Flashco/total?style=flat-square&logo=github)](https://github.com/Artypoul/Flashco/releases)
 [![License](https://img.shields.io/github/license/Artypoul/Flashco?style=flat-square)](LICENSE)
-[![Upstream Telegram](https://img.shields.io/badge/Telegram-channel-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/FlClash)
 
-[Upstream website](https://artypoul.github.io/Flashco) · [Download](#download) · [Changelog](CHANGELOG.md) · [Build from source](#build-from-source)
+[Flashco website](https://artypoul.github.io/Flashco) · [Download](#download) · [Changelog](CHANGELOG.md) · [Build from source](#build-from-source)
 
 </div>
 
@@ -31,7 +30,7 @@ Project and upstream resources:
 ## Features
 
 - **One app for Android, Windows, macOS and Linux**, with x64 and ARM64 builds on the desktop.
-- **mihomo (Clash.Meta) core** with rule routing, proxy groups, latency tests, system proxy and TUN mode.
+- **Flashco Core** with rule routing, proxy groups, latency tests, system proxy and TUN mode.
 - **Profiles** from a subscription link or a file, with a built-in editor, override scripts, and custom rules,
   proxies and proxy groups.
 - **Live views** of connections, requests, DNS queries and logs.
@@ -40,6 +39,10 @@ Project and upstream resources:
 - **Platform touches**: a Quick Settings tile, per-app proxy and Android TV support on Android; a tray menu and
   global hotkeys on the desktop.
 - **Open source and ad-free**, licensed under GPL-3.0.
+
+## Router edition
+
+**Flashco Router Micro** is a firmware-independent Linux executable targeting Keenetic Start KN-1112 (MIPS little-endian, soft-float). It uses the engine sources included in this repository, with a restricted protocol profile, no Flutter dependency and dedicated memory/interop tests. See [router documentation](router/README.md).
 
 ## Download
 
@@ -59,13 +62,6 @@ Get Flashco from [GitHub Releases](https://github.com/Artypoul/Flashco/releases/
   <a href="https://artypoul.github.io/Flashco-fdroid-repo/repo?fingerprint=789D6D32668712EF7672F9E58DEEB15FBD6DCEEC5AE7A4371EA72F2AAE8A12FD"><img alt="Get it on F-Droid" src="snapshots/get-it-on-fdroid.svg" height="56"></a>
   <a href="https://github.com/Artypoul/Flashco/releases/latest"><img alt="Get it on GitHub" src="snapshots/get-it-on-github.svg" height="56"></a>
 </p>
-
-**Homebrew (upstream FlClash)**
-
-```bash
-brew tap chen08209/tap
-brew install --cask flclash
-```
 
 **Linux tray icon**
 
@@ -143,16 +139,7 @@ Run `dart setup.dart --help` for the remaining options, such as `--targets` to b
 
 ## Support
 
-The following community links and star history belong to upstream FlClash. Upstream questions and announcements go to the
-[upstream Telegram channel](https://t.me/FlClash); bugs and feature requests go to
-[Flashco GitHub Issues](https://github.com/Artypoul/Flashco/issues).
-
-<a href="https://star-history.com/#Artypoul/Flashco&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Artypoul/Flashco&type=Date&theme=dark">
-    <img alt="Star history" src="https://api.star-history.com/svg?repos=Artypoul/Flashco&type=Date" width="640">
-  </picture>
-</a>
+Report bugs and feature requests in [Flashco GitHub Issues](https://github.com/Artypoul/Flashco/issues).
 
 ## License
 

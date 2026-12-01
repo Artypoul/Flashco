@@ -74,35 +74,38 @@ Future<bool> verifySourceCheckout({
         ? fail('Expected verified CA change is absent from root status.')
         : true;
   }
-  if (changed != ' M core/Clash.Meta' && changed != ' m core/Clash.Meta') {
-    return fail('Unexpected root git status:\n$changed');
-  }
-  final recorded = await runner('git', ['rev-parse', 'HEAD:core/Clash.Meta']);
-  final actual = await runner('git', [
-    '-C',
-    'core/Clash.Meta',
-    'rev-parse',
-    'HEAD',
-  ]);
-  if (recorded.exitCode != 0 ||
-      actual.exitCode != 0 ||
-      recorded.stdout.trim() != actual.stdout.trim()) {
-    return fail(
-      'Core gitlink mismatch or git failure: recorded=${recorded.stdout.trim()}, actual=${actual.stdout.trim()}, errors=${recorded.stderr.trim()} ${actual.stderr.trim()}',
-    );
-  }
-  final nested = await runner('git', [
-    '-C',
-    'core/Clash.Meta',
-    'status',
-    '--porcelain',
-    '--untracked-files=no',
-  ]);
-  if (nested.exitCode != 0 ||
-      nested.stdout.trimRight() != ' M component/ca/ca-certificates.crt') {
-    return fail(
-      'Unexpected Core git status: ${nested.stdout.trimRight()} ${nested.stderr.trim()}',
-    );
+  const vendoredCaChange = ' M core/Clash.Meta/component/ca/ca-certificates.crt';
+  if (changed != vendoredCaChange) {
+    if (changed != ' M core/Clash.Meta' && changed != ' m core/Clash.Meta') {
+      return fail('Unexpected root git status:\n$changed');
+    }
+    final recorded = await runner('git', ['rev-parse', 'HEAD:core/Clash.Meta']);
+    final actual = await runner('git', [
+      '-C',
+      'core/Clash.Meta',
+      'rev-parse',
+      'HEAD',
+    ]);
+    if (recorded.exitCode != 0 ||
+        actual.exitCode != 0 ||
+        recorded.stdout.trim() != actual.stdout.trim()) {
+      return fail(
+        'Core gitlink mismatch or git failure: recorded=${recorded.stdout.trim()}, actual=${actual.stdout.trim()}, errors=${recorded.stderr.trim()} ${actual.stderr.trim()}',
+      );
+    }
+    final nested = await runner('git', [
+      '-C',
+      'core/Clash.Meta',
+      'status',
+      '--porcelain',
+      '--untracked-files=no',
+    ]);
+    if (nested.exitCode != 0 ||
+        nested.stdout.trimRight() != ' M component/ca/ca-certificates.crt') {
+      return fail(
+        'Unexpected Core git status: ${nested.stdout.trimRight()} ${nested.stderr.trim()}',
+      );
+    }
   }
   final ca = caFile ?? File('core/Clash.Meta/component/ca/ca-certificates.crt');
   if (!await ca.exists()) return fail('Verified CA file is missing.');

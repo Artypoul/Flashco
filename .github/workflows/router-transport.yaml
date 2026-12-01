@@ -1,0 +1,111 @@
+name: Flashco Router Transport
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'core/**'
+      - 'router/**'
+      - '.github/workflows/router-transport.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: router-transport-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: false
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: core/go.sum
+      - name: Validate scripts
+        run: |
+          bash -n router/build-transport.sh
+          sh -n router/measure-memory.sh
+          python3 -m py_compile router/tests/benchmark.py
+      - name: Test profile and bounded NAT
+        run: |
+          CGO_ENABLED=0 go -C core test -mod=readonly -tags router_transport ./cmd/routertransport github.com/metacubex/mihomo/component/nat
+      - name: Build KN-1112
+        id: target
+        run: bash router/build-transport.sh kn1112
+      - name: Build native
+        id: native
+        run: bash router/build-transport.sh native
+      - name: Record linked dependencies
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=mipsle GOMIPS=softfloat go -C core list -mod=readonly -tags router_transport -deps ./cmd/routertransport > dist/router-transport/dependencies.txt
+          cat dist/router-transport/sizes.txt
+      - name: Upload experimental binary
+        if: ${{ !cancelled() && steps.target.outcome == 'success' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: flashco-router-transport-kn1112
+          path: |
+            dist/router-transport/flashco-router-transport-kn1112
+            dist/router-transport/flashco-router-transport-kn1112.gz
+            dist/router-transport/SHA256SUMS
+            dist/router-transport/sizes.txt
+            dist/router-transport/build-info.txt
+            dist/router-transport/source-sha.txt
+            dist/router-transport/dependencies.txt
+            router/config.example.yaml
+            router/measure-memory.sh
+            router/README.md
+            core/Clash.Meta/LICENSE
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Measure native DIRECT baseline
+        id: direct
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
+        run: |
+          mkdir -p dist/router-transport/reports
+          python3 router/tests/benchmark.py --direct --binary dist/router-transport/flashco-router-transport-native --report dist/router-transport/reports/native-direct.json
+      - name: Prepare isolated Xray test server
+        id: server
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+          mkdir -p "$RUNNER_TEMP/xray"
+          curl -fsSL --retry 3 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip' -o "$RUNNER_TEMP/xray.zip"
+          echo "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  $RUNNER_TEMP/xray.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/xray.zip" xray -d "$RUNNER_TEMP/xray"
+          chmod +x "$RUNNER_TEMP/xray/xray"
+          go build -trimpath -o "$RUNNER_TEMP/tls-target" router/tests/tls_target.go
+      - name: Verify native VLESS REALITY and memory
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        run: |
+          mkdir -p dist/router-transport/reports
+          python3 router/tests/benchmark.py --binary dist/router-transport/flashco-router-transport-native --xray "$RUNNER_TEMP/xray/xray" --tls-target "$RUNNER_TEMP/tls-target" --report dist/router-transport/reports/native-memory.json
+      - name: Verify MIPS VLESS REALITY with QEMU
+        if: ${{ !cancelled() && steps.target.outcome == 'success' && steps.server.outcome == 'success' }}
+        run: |
+          qemu-mipsel dist/router-transport/flashco-router-transport-kn1112 -v
+          python3 router/tests/benchmark.py --emulated --binary dist/router-transport/flashco-router-transport-kn1112 --xray "$RUNNER_TEMP/xray/xray" --tls-target "$RUNNER_TEMP/tls-target" --report dist/router-transport/reports/mips-smoke.json
+      - name: Verify transport-only dependency and size budget
+        if: ${{ !cancelled() && steps.target.outcome == 'success' }}
+        run: |
+          if grep -E 'github.com/(easytier/|metacubex/(zerotier-go|tailscale|wireguard-go|amneziawg-go|gvisor|mihomo/(config$|hub/executor$|adapter/outbound$)))' dist/router-transport/dependencies.txt; then
+            echo "Unexpected universal-core dependency" >&2
+            exit 1
+          fi
+          size=$(wc -c < dist/router-transport/flashco-router-transport-kn1112.gz)
+          test "$size" -le 5242880
+      - name: Upload measurements even on failure
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: flashco-router-transport-memory-reports
+          path: dist/router-transport/reports/*.json
+          if-no-files-found: warn
+          retention-days: 30

@@ -73,7 +73,7 @@ Flashco is a multi-platform proxy client based on ClashMeta (mihomo), built with
 
 Two `pubspec.yaml` dependencies are pinned by commit SHA to donor-maintained forks under `chen08209`.
 They are separate from the current `Artypoul/Flashco` repository; do not assume write access to them.
-The Core submodule is `chen08209/Clash.Meta` at the v0.9.3 integration pin above (see `.gitmodules`); `8380d0e7462f061a964323e9bf3129a236fcc5d5` was the historical rollback pin. The upstream fixes needed to remove
+The Core source tree is vendored at `core/Clash.Meta/`, initially imported verbatim from the v0.9.3 integration pin above; it is no longer a Git submodule. The path and Go module identity remain compatible with existing application builds. For provenance, `8380d0e7462f061a964323e9bf3129a236fcc5d5` was the historical rollback pin. The upstream fixes needed to remove
 the remaining dependency pins are recorded below.
 
 Each entry records what the fork changes and what has to be true before it can go
@@ -151,3 +151,7 @@ macOS:
 ```bash
 npm install -g appdmg
 ```
+
+## Router Micro build
+
+`bash router/build.sh kn1112` builds `linux/mipsle/softfloat` with `router_micro`, no `with_gvisor`, Go 1.27.1, and no Flutter/submodule checkout. `bash router/build.sh native` builds a Linux amd64 comparison executable. The source revision and measurements are recorded by `.github/workflows/router-micro.yaml`. The profile restricts protocol dispatch and profile size, defaults to a 24 MiB **soft Go memory limit** and does not guarantee a hard RSS cap. See `router/README.md` for exact scopes and physical-device verification.
