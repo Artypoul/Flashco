@@ -73,18 +73,19 @@ jobs:
           echo "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  $RUNNER_TEMP/xray.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/xray.zip" xray -d "$RUNNER_TEMP/xray"
           chmod +x "$RUNNER_TEMP/xray/xray"
+          go build -trimpath -o "$RUNNER_TEMP/tls-target" router/tests/tls_target.go
       - name: Verify native VLESS REALITY and memory
         if: ${{ !cancelled() && steps.prepare_server.outcome == 'success' }}
         run: |
           mkdir -p dist/router/reports
-          python3 router/tests/benchmark.py --binary dist/router/flashco-router-native --xray "$RUNNER_TEMP/xray/xray" --report dist/router/reports/native-memory.json
+          python3 router/tests/benchmark.py --binary dist/router/flashco-router-native --xray "$RUNNER_TEMP/xray/xray" --tls-target "$RUNNER_TEMP/tls-target" --report dist/router/reports/native-memory.json
       - name: Verify MIPS executable and VLESS REALITY under QEMU
         if: ${{ !cancelled() && steps.build_target.outcome == 'success' && steps.prepare_server.outcome == 'success' }}
         run: |
           test -x dist/router/flashco-router-kn1112
           test -x "$RUNNER_TEMP/xray/xray"
           qemu-mipsel dist/router/flashco-router-kn1112 -v
-          python3 router/tests/benchmark.py --emulated --binary dist/router/flashco-router-kn1112 --xray "$RUNNER_TEMP/xray/xray" --report dist/router/reports/mips-smoke.json
+          python3 router/tests/benchmark.py --emulated --binary dist/router/flashco-router-kn1112 --xray "$RUNNER_TEMP/xray/xray" --tls-target "$RUNNER_TEMP/tls-target" --report dist/router/reports/mips-smoke.json
       - name: Upload measurement reports
         if: always()
         uses: actions/upload-artifact@v6

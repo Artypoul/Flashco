@@ -158,6 +158,7 @@ func prepare(raw *config.RawConfig) error {
 		raw.ShadowSocksConfig != "" || raw.VmessConfig != "" {
 		return errors.New("only mixed-port and tproxy-port listeners are supported")
 	}
+	applyRealityDefaults(raw.Proxy)
 	raw.FindProcessMode = process.FindProcessOff
 	raw.GlobalUA = "Flashco-Router/" + version
 	raw.TCPConcurrent = false
@@ -210,4 +211,19 @@ func openListeners(g *config.General) ([]io.Closer, error) {
 		}
 	}
 	return listeners, nil
+}
+
+func applyRealityDefaults(proxies []map[string]any) {
+	for _, proxy := range proxies {
+		if proxy["type"] != "vless" {
+			continue
+		}
+		options, ok := proxy["reality-opts"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, exists := options["support-x25519mlkem768"]; !exists {
+			options["support-x25519mlkem768"] = true
+		}
+	}
 }

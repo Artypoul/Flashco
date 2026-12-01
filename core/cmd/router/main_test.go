@@ -41,3 +41,18 @@ func TestMicroRejectsUnsupportedFeatures(t *testing.T) {
 		})
 	}
 }
+
+func TestRealityDefaultsPreserveExplicitOptOut(t *testing.T) {
+	modern := map[string]any{"public-key": "test"}
+	legacy := map[string]any{"public-key": "test", "support-x25519mlkem768": false}
+	applyRealityDefaults([]map[string]any{
+		{"type": "vless", "reality-opts": modern},
+		{"type": "vless", "reality-opts": legacy},
+	})
+	if modern["support-x25519mlkem768"] != true {
+		t.Fatal("modern REALITY must offer ML-KEM")
+	}
+	if legacy["support-x25519mlkem768"] != false {
+		t.Fatal("explicit legacy override was overwritten")
+	}
+}

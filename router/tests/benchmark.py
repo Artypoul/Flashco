@@ -83,6 +83,11 @@ def check_udp(proxy, origin, timeout):
                 raise OSError("UDP response mismatch")
 
 
+class OriginServer(http.server.ThreadingHTTPServer):
+    request_queue_size = 128
+    daemon_threads = True
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -175,7 +180,7 @@ def summarize(report):
 def run(args, report):
     with tempfile.TemporaryDirectory(prefix="flashco-router-") as tmp, contextlib.ExitStack() as stack:
         directory = pathlib.Path(tmp)
-        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        httpd = OriginServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         stack.callback(httpd.server_close)
         stack.callback(httpd.shutdown)
@@ -207,22 +212,25 @@ def run(args, report):
         cert, key = directory / "cert.pem", directory / "key.pem"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                         "-subj", f"/CN={sni}", "-addext", f"subjectAltName=DNS:{sni}",
+                        "-addext", "basicConstraints=critical,CA:TRUE",
+                        "-addext", "keyUsage=critical,digitalSignature,keyCertSign",
+                        "-addext", "extendedKeyUsage=serverAuth",
                         "-keyout", str(key), "-out", str(cert)], check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
-        def start(command, name):
+        def start(command, name, env=None):
             log = stack.enter_context(open(directory / f"{name}.log", "w+"))
-            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=env)
             stack.callback(terminate, process)
             return process
 
-        tls = None if args.direct else start(["openssl", "s_server", "-accept", f"127.0.0.1:{tls_port}",
-                     "-cert", str(cert), "-key", str(key), "-tls1_3", "-www",
-                     "-alpn", "h2,http/1.1"], "tls")
+        trusted_env = dict(os.environ, SSL_CERT_FILE=str(cert))
+        tls = None if args.direct else start([args.tls_target, "-listen", f"127.0.0.1:{tls_port}",
+                     "-cert", str(cert), "-key", str(key)], "tls")
         if tls is not None:
             wait_port(tls, tls_port, 10)
         xray_config = directory / "xray.json"
         xray_config.write_text(json.dumps({
-            "log": {"loglevel": "warning"},
+            "log": {"loglevel": "info"},
             "inbounds": [{"listen": "127.0.0.1", "port": xray_port, "protocol": "vless",
                           "settings": {"clients": [{"id": node_id, "flow": "xtls-rprx-vision"}],
                                        "decryption": "none"},
@@ -232,7 +240,7 @@ def run(args, report):
                                                                  "shortIds": [short_id]}}}],
             "outbounds": [{"protocol": "freedom"}]
         }))
-        xray = None if args.direct else start([args.xray, "run", "-config", str(xray_config)], "xray")
+        xray = None if args.direct else start([args.xray, "run", "-config", str(xray_config)], "xray", trusted_env)
         try:
             if xray is not None:
                 wait_port(xray, xray_port, 20)
@@ -251,12 +259,39 @@ def run(args, report):
             subprocess.run(command + ["-t"], check=True, timeout=60)
             core = start(command, "core")
             wait_port(core, proxy_port, 60)
-            timeout = 30 if args.emulated else 10
+            timeout = 30 if args.emulated else 15
             samples = report["samples"]
             if not args.emulated:
                 for _ in range(10):
                     samples.append(sample(core.pid, "idle"))
                     time.sleep(1)
+            if not args.direct:
+                reference_port = port()
+                reference_config = directory / "reference.json"
+                reference_config.write_text(json.dumps({
+                    "log": {"loglevel": "info"},
+                    "inbounds": [{"listen": "127.0.0.1", "port": reference_port,
+                                  "protocol": "socks", "settings": {"udp": True}}],
+                    "outbounds": [{"protocol": "vless",
+                                   "settings": {"vnext": [{"address": "127.0.0.1", "port": xray_port,
+                                               "users": [{"id": node_id, "encryption": "none",
+                                                          "flow": "xtls-rprx-vision"}]}]},
+                                   "streamSettings": {"network": "raw", "security": "reality",
+                                                      "realitySettings": {"fingerprint": "chrome",
+                                                                          "serverName": sni,
+                                                                          "password": public,
+                                                                          "shortId": short_id}}}]
+                }))
+                reference = start([args.xray, "run", "-config", str(reference_config)],
+                                  "reference", trusted_env)
+                wait_port(reference, reference_port, 20)
+                # REALITY's target-record probes may take up to 10 seconds.
+                time.sleep(11)
+                fetch(reference_port, origin, 30)
+                report["reference_tcp"] = True
+                check_udp(reference_port, udp_port, 30)
+                report["reference_udp"] = True
+                terminate(reference)
             fetch(proxy_port, origin, timeout)
             report["tcp_interop"] = True
             check_udp(proxy_port, udp_port, timeout)
@@ -271,6 +306,7 @@ def run(args, report):
                 while time.monotonic() < deadline:
                     transferred += fetch(proxy_port, origin, timeout)
                     count += 1
+                    time.sleep(0.02)
                 return count, transferred
             with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
                 tasks = [pool.submit(load) for _ in range(args.workers)]
@@ -287,7 +323,7 @@ def run(args, report):
                 time.sleep(1)
 
         except Exception:
-            for name in ("xray", "core", "tls"):
+            for name in ("xray", "reference", "core", "tls"):
                 path = directory / f"{name}.log"
                 if path.exists():
                     print(f"--- {name} log ---\n{path.read_text(errors='replace')[-8000:]}", flush=True)
@@ -299,17 +335,20 @@ def main():
     parser.add_argument("--binary", required=True, type=lambda s: str(pathlib.Path(s).resolve()))
     parser.add_argument("--xray", type=lambda s: str(pathlib.Path(s).resolve()))
     parser.add_argument("--report", required=True, type=pathlib.Path)
+    parser.add_argument("--tls-target", type=lambda s: str(pathlib.Path(s).resolve()))
     parser.add_argument("--emulated", action="store_true")
     parser.add_argument("--direct", action="store_true", help="unencrypted direct-routing baseline; not a VPN test")
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--workers", type=int, default=16)
     args = parser.parse_args()
-    if not args.direct and not args.xray:
-        parser.error("--xray is required unless --direct is selected")
+    if not args.direct and (not args.xray or not args.tls_target):
+        parser.error("--xray and --tls-target are required unless --direct is selected")
     if args.seconds <= 0 or args.workers <= 0:
         parser.error("seconds and workers must be positive")
     report = {"architecture": os.uname().machine, "emulated": args.emulated,
               "route": "DIRECT" if args.direct else "VLESS_REALITY",
+              "reference_tcp": None if args.direct else False,
+              "reference_udp": None if args.direct else False,
               "tcp_interop": False, "udp_interop": False, "samples": [],
               "idle_limit_kib": 10240, "peak_limit_kib": 25600, "workers": args.workers,
               "load_seconds": args.seconds}

@@ -26,5 +26,6 @@ proxies:
     reality-opts:
       public-key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
       short-id: "0123456789abcdef"
+      support-x25519mlkem768: true
 rules:
   - MATCH,PG
