@@ -238,7 +238,11 @@ def run(args, report):
                                              "realitySettings": {"target": f"127.0.0.1:{tls_port}",
                                                                  "serverNames": [sni], "privateKey": private,
                                                                  "shortIds": [short_id]}}}],
-            "outbounds": [{"protocol": "freedom"}]
+            "outbounds": [{"protocol": "freedom", "settings": {"finalRules": [
+                {"action": "allow", "network": "tcp", "ip": ["127.0.0.1/32"], "port": origin},
+                {"action": "allow", "network": "udp", "ip": ["127.0.0.1/32"], "port": udp_port},
+                {"action": "block", "network": "tcp,udp"}
+            ]}}]
         }))
         xray = None if args.direct else start([args.xray, "run", "-config", str(xray_config)], "xray", trusted_env)
         try:

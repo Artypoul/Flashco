@@ -32,16 +32,11 @@ import (
 	"golang.org/x/exp/slices"
 )
 
-const (
-	queueCapacity  = 64  // chan capacity tcpQueue and udpQueue
-	senderCapacity = 128 // chan capacity of PacketSender
-)
-
 var (
 	status        = atomic.NewInt32Enum(Suspend)
 	udpInit       sync.Once
 	udpQueues     []chan C.PacketAdapter
-	natTable      = nat.New()
+	natTable      = newNATTable()
 	rules         []C.Rule
 	listeners     = make(map[string]C.InboundListener)
 	subRules      map[string][]C.Rule
@@ -83,7 +78,7 @@ func (t tunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 }
 
 func initUDP() {
-	numUDPWorkers := 4
+	numUDPWorkers := minUDPWorkers
 	if num := runtime.GOMAXPROCS(0); num > numUDPWorkers {
 		numUDPWorkers = num
 	}
@@ -446,6 +441,10 @@ func handleUDPConn(packet C.PacketAdapter) {
 		}
 		return sender
 	})
+	if sender == nil {
+		packet.Drop()
+		return
+	}
 	if !loaded {
 		dial := func() (C.PacketConn, C.WriteBackProxy, error) {
 			originMetadata := metadata  // save origin metadata

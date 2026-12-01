@@ -10,6 +10,9 @@ import (
 
 type Table struct {
 	mapping xsync.Map[string, *entry]
+	limit   int
+	mu      sync.Mutex
+	entries int
 }
 
 type entry struct {
@@ -19,6 +22,20 @@ type entry struct {
 }
 
 func (t *Table) GetOrCreate(key string, maker func() C.PacketSender) (C.PacketSender, bool) {
+	if t.limit > 0 {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if item, ok := t.mapping.Load(key); ok {
+			return item.PacketSender, true
+		}
+		if t.entries >= t.limit {
+			return nil, false
+		}
+		item := &entry{PacketSender: maker()}
+		t.mapping.Store(key, item)
+		t.entries++
+		return item.PacketSender, false
+	}
 	item, loaded := t.mapping.LoadOrStoreFn(key, func() *entry {
 		return &entry{
 			PacketSender: maker(),
@@ -28,6 +45,15 @@ func (t *Table) GetOrCreate(key string, maker func() C.PacketSender) (C.PacketSe
 }
 
 func (t *Table) Delete(key string) {
+	if t.limit > 0 {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if _, ok := t.mapping.Load(key); ok {
+			t.mapping.Delete(key)
+			t.entries--
+		}
+		return
+	}
 	t.mapping.Delete(key)
 }
 
@@ -96,4 +122,12 @@ func makeLock() *sync.Cond {
 // New return *Cache
 func New() *Table {
 	return &Table{}
+}
+
+// NewLimited bounds live UDP entries; a full table rejects new sessions.
+func NewLimited(limit int) *Table {
+	if limit <= 0 {
+		panic("NAT limit must be positive")
+	}
+	return &Table{limit: limit}
 }
