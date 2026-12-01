@@ -151,6 +151,27 @@ def terminate(process):
             process.wait()
 
 
+def summarize(report):
+    samples = report["samples"]
+    if not samples or report["emulated"]:
+        return
+    idle = [s for s in samples if s["phase"] == "idle"]
+    pss_available = all(s["pss_kib"] is not None for s in samples)
+    metric = "pss_kib" if pss_available else "rss_kib"
+    report.update(metric=metric,
+                  idle_median_kib=round(statistics.median(s[metric] for s in idle)) if idle else None,
+                  idle_peak_kib=max((s[metric] for s in idle), default=None),
+                  peak_kib=max(s[metric] for s in samples),
+                  peak_rss_kib=max(s["rss_kib"] for s in samples),
+                  peak_hwm_kib=max(s["hwm_kib"] or 0 for s in samples))
+    report["within_target"] = (
+        bool(idle) and report["idle_peak_kib"] <= 10 * 1024 and
+        report["peak_kib"] <= 25 * 1024 and
+        report["tcp_interop"] and report["udp_interop"] and
+        report.get("completed_requests", 0) >= report["workers"] and
+        not report.get("error"))
+
+
 def run(args, report):
     with tempfile.TemporaryDirectory(prefix="flashco-router-") as tmp, contextlib.ExitStack() as stack:
         directory = pathlib.Path(tmp)
@@ -194,10 +215,11 @@ def run(args, report):
             stack.callback(terminate, process)
             return process
 
-        tls = start(["openssl", "s_server", "-accept", f"127.0.0.1:{tls_port}",
+        tls = None if args.direct else start(["openssl", "s_server", "-accept", f"127.0.0.1:{tls_port}",
                      "-cert", str(cert), "-key", str(key), "-tls1_3", "-www",
                      "-alpn", "h2,http/1.1"], "tls")
-        wait_port(tls, tls_port, 10)
+        if tls is not None:
+            wait_port(tls, tls_port, 10)
         xray_config = directory / "xray.json"
         xray_config.write_text(json.dumps({
             "log": {"loglevel": "warning"},
@@ -210,9 +232,10 @@ def run(args, report):
                                                                  "shortIds": [short_id]}}}],
             "outbounds": [{"protocol": "freedom"}]
         }))
-        xray = start([args.xray, "run", "-config", str(xray_config)], "xray")
+        xray = None if args.direct else start([args.xray, "run", "-config", str(xray_config)], "xray")
         try:
-            wait_port(xray, xray_port, 20)
+            if xray is not None:
+                wait_port(xray, xray_port, 20)
             config = directory / "config.json"
             config.write_text(json.dumps({
                 "mixed-port": proxy_port, "ipv6": False, "mode": "rule", "log-level": "warning",
@@ -220,14 +243,20 @@ def run(args, report):
                     {"name": "local-xray", "type": "vless", "server": "127.0.0.1", "port": xray_port,
                      "uuid": node_id, "network": "tcp", "tls": True, "servername": sni,
                      "client-fingerprint": "chrome", "flow": "xtls-rprx-vision", "udp": True,
-                     "packet-encoding": "xudp", "reality-opts": {"public-key": public, "short-id": short_id}}
-                ], "rules": ["MATCH,local-xray"]
+                     "packet-encoding": "xudp", "reality-opts": {"public-key": public, "short-id": short_id,
+                                                                  "support-x25519mlkem768": True}}
+                ], "rules": ["MATCH,DIRECT" if args.direct else "MATCH,local-xray"]
             }))
             command = (["qemu-mipsel"] if args.emulated else []) + [args.binary, "-d", str(directory), "-f", str(config)]
             subprocess.run(command + ["-t"], check=True, timeout=60)
             core = start(command, "core")
             wait_port(core, proxy_port, 60)
             timeout = 30 if args.emulated else 10
+            samples = report["samples"]
+            if not args.emulated:
+                for _ in range(10):
+                    samples.append(sample(core.pid, "idle"))
+                    time.sleep(1)
             fetch(proxy_port, origin, timeout)
             report["tcp_interop"] = True
             check_udp(proxy_port, udp_port, timeout)
@@ -235,10 +264,6 @@ def run(args, report):
             if args.emulated:
                 report["note"] = "QEMU user-mode smoke test only; host RSS is not target RSS."
                 return
-            samples = report["samples"]
-            for _ in range(10):
-                samples.append(sample(core.pid, "idle"))
-                time.sleep(1)
             deadline = time.monotonic() + args.seconds
             def load():
                 count = 0
@@ -260,16 +285,7 @@ def run(args, report):
             for _ in range(5):
                 samples.append(sample(core.pid, "recovery"))
                 time.sleep(1)
-            idle = [s for s in samples if s["phase"] == "idle"]
-            pss_available = all(s["pss_kib"] is not None for s in samples)
-            metric = "pss_kib" if pss_available else "rss_kib"
-            report.update(metric=metric,
-                          idle_median_kib=round(statistics.median(s[metric] for s in idle)),
-                          idle_peak_kib=max(s[metric] for s in idle),
-                          peak_kib=max(s[metric] for s in samples),
-                          peak_rss_kib=max(s["rss_kib"] for s in samples),
-                          peak_hwm_kib=max(s["hwm_kib"] or 0 for s in samples))
-            report["within_target"] = report["idle_peak_kib"] <= 10 * 1024 and report["peak_kib"] <= 25 * 1024
+
         except Exception:
             for name in ("xray", "core", "tls"):
                 path = directory / f"{name}.log"
@@ -281,15 +297,19 @@ def run(args, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=lambda s: str(pathlib.Path(s).resolve()))
-    parser.add_argument("--xray", required=True, type=lambda s: str(pathlib.Path(s).resolve()))
+    parser.add_argument("--xray", type=lambda s: str(pathlib.Path(s).resolve()))
     parser.add_argument("--report", required=True, type=pathlib.Path)
     parser.add_argument("--emulated", action="store_true")
+    parser.add_argument("--direct", action="store_true", help="unencrypted direct-routing baseline; not a VPN test")
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--workers", type=int, default=16)
     args = parser.parse_args()
+    if not args.direct and not args.xray:
+        parser.error("--xray is required unless --direct is selected")
     if args.seconds <= 0 or args.workers <= 0:
         parser.error("seconds and workers must be positive")
     report = {"architecture": os.uname().machine, "emulated": args.emulated,
+              "route": "DIRECT" if args.direct else "VLESS_REALITY",
               "tcp_interop": False, "udp_interop": False, "samples": [],
               "idle_limit_kib": 10240, "peak_limit_kib": 25600, "workers": args.workers,
               "load_seconds": args.seconds}
@@ -299,6 +319,7 @@ def main():
         report["error"] = str(error)
         raise
     finally:
+        summarize(report)
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps({k: v for k, v in report.items() if k != "samples"}, indent=2))

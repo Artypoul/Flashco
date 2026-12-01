@@ -1,7 +1,7 @@
 ## 2026-12-01 — Flashco Router Micro / KN-1112
 
 - Isolated development branch `feat/router-micro-kn1112`. Core gitlink `024245dc72bc92f48237f865119afe0cd53ac9e6` is converted to the corresponding regular source tree, preserving provenance and license. No changes to production VPN nodes, router firmware, or existing application settings.
-- Added `router_micro` protocol selection, headless Linux entry point, MIPSLE soft-float build, sample configuration, native PSS/RSS benchmark using an ephemeral Xray VLESS/REALITY server, MIPS QEMU smoke test, and physical-device sampling script. CI and device results are not yet confirmed. See `router/README.md` and the branch's Actions runs.
+- Added `router_micro` protocol selection, headless Linux entry point, MIPSLE soft-float build, sample configuration, native PSS/RSS benchmark using an ephemeral Xray VLESS/REALITY server, MIPS QEMU smoke test, and physical-device sampling script. First CI [run 46661008506](https://github.com/Artypoul/Flashco/actions/runs/46661008506) compiled MIPS and native; MIPS artifact 41,812,123 bytes raw / 13,030,279 gzip exceeds storage target. VLESS/REALITY failed on both native and QEMU before memory sampling. No target-device test; do not install. The follow-up records idle before interop and measures DIRECT separately. See `router/README.md` for detailed evidence.
 
 # История изменений Flashco
 

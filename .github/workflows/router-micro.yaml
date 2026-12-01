@@ -57,8 +57,14 @@ jobs:
           retention-days: 30
       - name: Build native comparison binary
         run: bash router/build.sh native
+      - name: Measure native direct-routing baseline
+        id: direct_baseline
+        run: |
+          mkdir -p dist/router/reports
+          python3 router/tests/benchmark.py --direct --binary dist/router/flashco-router-native --report dist/router/reports/native-direct.json
       - name: Prepare local interoperability server
         id: prepare_server
+        if: ${{ !cancelled() && steps.direct_baseline.outcome != 'skipped' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-user
@@ -68,6 +74,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/xray.zip" xray -d "$RUNNER_TEMP/xray"
           chmod +x "$RUNNER_TEMP/xray/xray"
       - name: Verify native VLESS REALITY and memory
+        if: ${{ !cancelled() && steps.prepare_server.outcome == 'success' }}
         run: |
           mkdir -p dist/router/reports
           python3 router/tests/benchmark.py --binary dist/router/flashco-router-native --xray "$RUNNER_TEMP/xray/xray" --report dist/router/reports/native-memory.json

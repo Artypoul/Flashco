@@ -44,3 +44,9 @@ sh measure-memory.sh PID 60 recovery > recovery.csv
 Generate traffic from LAN client devices during the load period, not on the router. Measure actual link throughput, packet loss, connection counts, PSS/RSS, MemAvailable and OOM events. Test at least 1, 16, 64 concurrent connections, 24–72 h, WAN reconnect and DNS/IPv6 policy. Repeat with the reference build if comparing optimizations. Report the exact firmware version, hardware revision, config (with secrets removed), executable SHA256 and load profile. A native CI pass alone does not establish the 10/25 MiB limits on physical hardware.
 
 Target compressed executable size: 5 MiB. Actual compressed and raw byte counts are reported by CI, not presumed to meet that target.
+
+### First build evidence (2026-12-01)
+
+[Run 46661008506](https://github.com/Artypoul/Flashco/actions/runs/46661008506), source head `a6145c70e93b6239074b012a49c0f2e8ec8a9da0`: source/configuration checks, MIPS compilation, artifact upload and native compilation passed. The ELF is static MIPS32 LE soft-float; 41,812,123 raw bytes and 13,030,279 gzip bytes exceed the router's storage target. Native and QEMU VLESS/REALITY interop failed before memory sampling (connection deadline/remote closed). QEMU version and configuration validation passed; no real hardware memory result. The failure does not establish whether the fixture or protocol is at fault. 109 linked module dependencies remain; a transport-only design is needed for meaningful size reduction. Do not install on KN-1112. No merge or device modifications.
+
+The follow-up benchmark records native idle before interop, adds an explicitly labelled DIRECT baseline, and tests ML-KEM-capable REALITY against the pinned modern Xray. DIRECT measurements do not establish encrypted-tunnel memory consumption. The follow-up results must be checked independently.
